@@ -33,28 +33,28 @@ jobs:
             echo "run_build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          last_success=""
-          while IFS=$'\t' read -r run_id created_at; do
-            [ -z "$run_id" ] && continue
-            build_ok=$(gh run view "$run_id" --repo "$GH_REPO" --json jobs --jq '[.jobs[] | select(.name == "build" and .conclusion == "success")] | length')
-            if [ "$build_ok" = "1" ]; then
-              last_success="$created_at"
-              break
-            fi
-          done < <(gh run list --repo "$GH_REPO" --workflow build-epg.yml --status success --limit 30 --json databaseId,createdAt --jq '.[] | [.databaseId, .createdAt] | @tsv')
+
+          last_success=$(gh run list \
+            --repo "$GH_REPO" \
+            --workflow build-epg.yml \
+            --status success \
+            --limit 1 \
+            --json createdAt \
+            --jq '.[0].createdAt // empty')
+
           if [ -z "$last_success" ]; then
             echo "run_build=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
           python - "$last_success" <<'PY'
           import datetime, os, sys
           last = datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
           now = datetime.datetime.now(datetime.timezone.utc)
-          due = (now-last).total_seconds() >= 2*24*60*60
+          due = (now - last).total_seconds() >= 2 * 24 * 60 * 60
           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
               f.write(f"run_build={'true' if due else 'false'}\n")
           PY
-
   build:
     needs: schedule-check
     if: needs.schedule-check.outputs.run_build == 'true'
